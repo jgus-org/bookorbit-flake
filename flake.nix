@@ -141,7 +141,10 @@
               pkgs.pnpmConfigHook
               bookorbitToolchain.pnpm
             ];
-            patches = [ ./patches/0001-rescan-library-files-whose-metadata-changes-in-place.patch ];
+            patches = [
+              ./patches/0001-rescan-library-files-whose-metadata-changes-in-place.patch
+              ./patches/0002-build-the-server-without-dev-time-type-checking.patch
+            ];
             pname = "bookorbit";
             pnpmDeps = bookorbitDeps;
             src = bookorbitToolchain.src;
