@@ -71,6 +71,7 @@
             buildPhase = ''
               runHook preBuild
 
+              pnpm --config.verify-deps-before-run=false --filter @bookorbit/types run build
               pnpm --config.verify-deps-before-run=false --filter client run build-only
               pnpm --config.verify-deps-before-run=false --filter server run build
               pnpm --offline --config.allow-unused-patches=true --config.inject-workspace-packages=true --filter server deploy --prod runtime
@@ -140,7 +141,10 @@
               pkgs.pnpmConfigHook
               bookorbitToolchain.pnpm
             ];
-            patches = [ ./patches/0001-fix-incremental-opf-scans-and-file-deletions.patch ];
+            patches = [
+              ./patches/0001-rescan-library-files-whose-metadata-changes-in-place.patch
+              ./patches/0002-build-the-server-without-dev-time-type-checking.patch
+            ];
             pname = "bookorbit";
             pnpmDeps = bookorbitDeps;
             src = bookorbitToolchain.src;

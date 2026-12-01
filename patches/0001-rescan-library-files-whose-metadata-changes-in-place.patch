@@ -1,0 +1,197 @@
+From 3cc089774b21cbf6def567b539771ba5babc1786 Mon Sep 17 00:00:00 2001
+From: agent <agent@local>
+Date: Mon, 30 Nov 2026 12:44:25 -0700
+Subject: [PATCH] scanner: stat library files instead of trusting the directory
+ mtime
+
+The incremental scan decides whether a book directory needs another look by
+comparing the directory's stored mtime with its current one. Editing a file
+in place rewrites that file's mtime and size but leaves the directory's
+untouched, so the scan keeps reporting the directory as unchanged and the
+new metadata never reaches the database. A reader who fixes a title or an
+author in the OPF sidecar, or in the EPUB itself, never sees the change.
+
+Stat the files in every directory that has them. Directory mtimes stay
+recorded so stored incremental state remains readable, but no directory is
+ever reported unchanged again. Two upstream repair passes that bail out when
+nothing is unchanged, and the guard that keeps a book in an unchanged
+directory from being marked missing, go quiet accordingly: every library
+file is stat'ed on each scan and walked instead. That is the trade, and
+walked books take the same duration and media-overlay checks that the
+skipped-file passes performed.
+---
+ server/src/modules/scanner/lib/walk.test.ts | 70 ++++++++++++++++-----
+ server/src/modules/scanner/lib/walk.ts      | 35 +----------
+ 2 files changed, 57 insertions(+), 48 deletions(-)
+
+diff --git a/server/src/modules/scanner/lib/walk.test.ts b/server/src/modules/scanner/lib/walk.test.ts
+index 96802f81..a4cb4136 100644
+--- a/server/src/modules/scanner/lib/walk.test.ts
++++ b/server/src/modules/scanner/lib/walk.test.ts
+@@ -1,4 +1,4 @@
+-import { mkdir, mkdtemp, rm, writeFile, chmod } from 'fs/promises';
++import { mkdir, mkdtemp, rm, writeFile, chmod, stat } from 'fs/promises';
+ import { join } from 'path';
+ import { tmpdir } from 'os';
+ 
+@@ -863,16 +863,14 @@ describe('incremental scan — findBookCandidates', () => {
+     expect(result.candidates).toHaveLength(1);
+   });
+ 
+-  it('skips unchanged leaf dir on second scan (returns no candidates for it)', async () => {
++  it('stats unchanged leaf dirs on second scan', async () => {
+     await file('Author/Book/book.epub');
+     const first = await findBookCandidates(root);
+     expect(first.candidates).toHaveLength(1);
+ 
+-    // Second scan with same dir mtimes - unchanged dir should be skipped
+     const second = await findBookCandidates(root, [], undefined, first.dirMtimes);
+-    // Unchanged dirs should be populated and no candidates emitted for those dirs
+-    expect(second.unchangedDirs.size).toBeGreaterThan(0);
+-    expect(second.candidates).toHaveLength(0);
++    expect(second.unchangedDirs.size).toBe(0);
++    expect(second.candidates).toHaveLength(1);
+     // dirMtimes should still be populated for state persistence
+     expect(second.dirMtimes.size).toBeGreaterThan(0);
+   });
+@@ -891,6 +889,52 @@ describe('incremental scan — findBookCandidates', () => {
+     expect(second.candidates[0].files).toHaveLength(2);
+   });
+ 
++  it('rescans an EPUB when its OPF sidecar changes without changing the directory mtime', async () => {
++    await file('Author/Book/book.epub', 'EPUB fixture');
++    const opfPath = await file(
++      'Author/Book/metadata.opf',
++      '<package xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>First</dc:title></metadata></package>',
++    );
++    const first = await findBookCandidates(root);
++    const firstOpf = first.candidates[0].files.find((file) => file.absolutePath === opfPath)!;
++    const bookDir = join(root, 'Author', 'Book');
++    const before = await stat(bookDir);
++
++    await new Promise((resolve) => setTimeout(resolve, 50));
++    await writeFile(
++      opfPath,
++      '<package xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Revised title</dc:title></metadata></package>',
++    );
++
++    expect((await stat(bookDir)).mtimeMs).toBe(before.mtimeMs);
++
++    const second = await findBookCandidates(root, [], undefined, first.dirMtimes);
++    expect(second.unchangedDirs.has(bookDir)).toBe(false);
++    expect(second.candidates).toHaveLength(1);
++    const secondOpf = second.candidates[0].files.find((file) => file.absolutePath === opfPath)!;
++    expect(secondOpf.sizeBytes).toBeGreaterThan(firstOpf.sizeBytes);
++    expect(secondOpf.mtime.getTime()).toBeGreaterThan(firstOpf.mtime.getTime());
++  });
++
++  it('rescans an EPUB when embedded metadata changes without changing the directory mtime', async () => {
++    const epubPath = await file('Author/Book/book.epub', 'EPUB metadata: First');
++    const first = await findBookCandidates(root);
++    const firstEpub = first.candidates[0].files.find((file) => file.absolutePath === epubPath)!;
++    const bookDir = join(root, 'Author', 'Book');
++    const before = await stat(bookDir);
++
++    await new Promise((resolve) => setTimeout(resolve, 50));
++    await writeFile(epubPath, 'EPUB metadata: Revised title');
++
++    expect((await stat(bookDir)).mtimeMs).toBe(before.mtimeMs);
++
++    const second = await findBookCandidates(root, [], undefined, first.dirMtimes);
++    expect(second.unchangedDirs.has(bookDir)).toBe(false);
++    const secondEpub = second.candidates[0].files.find((file) => file.absolutePath === epubPath)!;
++    expect(secondEpub.sizeBytes).toBeGreaterThan(firstEpub.sizeBytes);
++    expect(secondEpub.mtime.getTime()).toBeGreaterThan(firstEpub.mtime.getTime());
++  });
++
+   it('never skips disc directories even when unchanged', async () => {
+     await file('Author/Audiobook/CD 1/track01.mp3');
+     await file('Author/Audiobook/CD 1/track02.mp3');
+@@ -932,15 +976,14 @@ describe('incremental scan — findBookCandidates', () => {
+     expect(second.candidates[0].files).toHaveLength(1);
+   });
+ 
+-  it('skips root directory when its mtime is unchanged', async () => {
++  it('stats root directory when its mtime is unchanged', async () => {
+     await file('book.epub');
+     const first = await findBookCandidates(root);
+     expect(first.candidates).toHaveLength(1);
+ 
+-    // Second scan: root mtime unchanged — root-level files should be skipped
+     const second = await findBookCandidates(root, [], undefined, first.dirMtimes);
+-    expect(second.candidates).toHaveLength(0);
+-    expect(second.unchangedDirs.has(root)).toBe(true);
++    expect(second.candidates).toHaveLength(1);
++    expect(second.unchangedDirs.has(root)).toBe(false);
+   });
+ 
+   it('rescans root directory when a new root-level file is added', async () => {
+@@ -977,16 +1020,15 @@ describe('incremental scan — findBookCandidates', () => {
+ });
+ 
+ describe('incremental scan — findLooseFileCandidates', () => {
+-  it('skips unchanged leaf dirs in book_per_file mode', async () => {
++  it('stats unchanged leaf dirs in book_per_file mode', async () => {
+     await file('Author/book1.epub');
+     await file('Author/book2.epub');
+     const first = await findLooseFileCandidates(root);
+     expect(first.candidates).toHaveLength(2);
+ 
+     const second = await findLooseFileCandidates(root, [], undefined, first.dirMtimes);
+-    // Author/ dir is unchanged - no candidates
+-    expect(second.candidates).toHaveLength(0);
+-    expect(second.unchangedDirs.size).toBeGreaterThan(0);
++    expect(second.candidates).toHaveLength(2);
++    expect(second.unchangedDirs.size).toBe(0);
+   });
+ });
+ 
+diff --git a/server/src/modules/scanner/lib/walk.ts b/server/src/modules/scanner/lib/walk.ts
+index a0dcfe65..db210d4b 100644
+--- a/server/src/modules/scanner/lib/walk.ts
++++ b/server/src/modules/scanner/lib/walk.ts
+@@ -139,40 +139,7 @@ async function collectByDir(
+         }
+       }
+ 
+-      // Leaf-level mtime skip: if this dir has files, check if its mtime is unchanged.
+-      // Safety rules:
+-      // 1. Never skip disc dirs (they get flattened into parent)
+-      // 2. Never skip dirs with disc subdirs (flattening merges disc files into parent,
+-      //    so parent must always have its own files scanned for a complete candidate)
+-      // 3. Never skip non-root dirs if parent dir's mtime changed (parent may have new files
+-      //    that turn this dir into a stem-named subdir needing flattening).
+-      //    Root is exempt: root-level files are never stem-merged into a parent (see
+-      //    buildBookCandidates: parent === libraryFolderPath is explicitly skipped).
+-      // A disc-named library folder is no longer flattened, but it stays unskippable: libraries
+-      // scanned while it was are regrouped by their next scan, whatever its mtime.
+-      const hasDiscSubdirs = subdirectoryPaths.some((s) => isDiscDirectory(basename(s)));
+-      const canSkip = knownDirMtimes && unchangedDirs && dirMtimes && filePaths.length > 0 && !isDiscDirectory(basename(dir)) && !hasDiscSubdirs;
+-
+-      if (canSkip) {
+-        // For non-root dirs, also require parent mtime to be unchanged (guards stem-named merging).
+-        // Root has no library parent, so this check is skipped; root-level files are never
+-        // stem-merged and the stem-flattening loop explicitly skips root children.
+-        let parentChanged = false;
+-        if (dir !== libraryRoot) {
+-          const parentDir = dirname(dir);
+-          const parentStoredMtime = knownDirMtimes.get(parentDir);
+-          const parentCurrentMtime = dirMtimes.get(parentDir);
+-          parentChanged = parentStoredMtime === undefined || parentCurrentMtime === undefined || parentStoredMtime !== parentCurrentMtime;
+-        }
+-
+-        const storedMtime = knownDirMtimes.get(dir);
+-        const currentMtime = dirMtimes.get(dir);
+-        if (!parentChanged && storedMtime !== undefined && currentMtime !== undefined && storedMtime === currentMtime) {
+-          unchangedDirs.add(dir);
+-        } else {
+-          await statFilesIntoAcc(filePaths, dir, libraryRoot, acc, logger);
+-        }
+-      } else if (filePaths.length > 0) {
++      if (filePaths.length > 0) {
+         await statFilesIntoAcc(filePaths, dir, libraryRoot, acc, logger);
+       }
+     },
+-- 
+2.56.1
+

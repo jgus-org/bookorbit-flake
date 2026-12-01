@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: agent <agent@local>
+Subject: [PATCH] build the server without dev-time type-checking
+
+With the swc builder, nest build type-checks through a separate tsc pass. That
+pass never finished in our builds: it sat at zero CPU until the runner
+reclaimed the job, both on a self-hosted runner and locally, on every tracked
+version. The same configuration completed under the previous major of
+@nestjs/cli.
+
+swc emits the same JavaScript either way; the type-check only reports errors.
+Upstream verifies types in its own CI as a separate job, so packaging loses no
+coverage by leaving it out, and the build finishes in seconds instead of never.
+
+---
+ server/nest-cli.json | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/server/nest-cli.json b/server/nest-cli.json
+index 88730e3af3f0fa7012cc84bdbc4d8a6588081eb9..1d314913b29684219dcfc2cf724f331b723cda59 100644
+--- a/server/nest-cli.json
++++ b/server/nest-cli.json
+@@ -5,7 +5,6 @@
+   "compilerOptions": {
+     "deleteOutDir": true,
+     "builder": "swc",
+-    "typeCheck": true,
+     "plugins": [
+       {
+         "name": "@nestjs/swagger",
