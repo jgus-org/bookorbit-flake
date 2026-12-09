@@ -10,11 +10,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796195231,
-        "narHash": "sha256-9+fO/mBergSnuVNfXmpKrAMC/ZjDlxSeFQjqXPS++rw=",
+        "lastModified": 1796800072,
+        "narHash": "sha256-cGrfZhQ/VDOv+Bj6GZQMJFwA5y9+RngSgw7kVz1nznw=",
         "owner": "jgus-org",
         "repo": "cloudscraper-enhanced-flake",
-        "rev": "efd0644a8c8c1b7641c50b23ecff00e12b464bf7",
+        "rev": "cb41e67129831440423d7bbf1963b7438f583b2e",
         "type": "github"
       },
       "original": {
@@ -61,11 +61,11 @@
     },
     "nixpkgs_2": {
       "locked": {
-        "lastModified": 1796087880,
-        "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
+        "lastModified": 1796541329,
+        "narHash": "sha256-MUOpxIfAgUwK21CCfOOVW5fUuVQZp0NF0aIqd5iCPYA=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
+        "rev": "f13cc2263db2091fb4650f8029eb334455cbde33",
         "type": "github"
       },
       "original": {
