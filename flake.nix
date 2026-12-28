@@ -142,7 +142,12 @@
               bookorbitToolchain.pnpm
             ];
             patches = [
-              ./patches/0001-rescan-library-files-whose-metadata-changes-in-place.patch
+              (
+                if lib.versionAtLeast pin.version "3.14.0" then
+                  ./patches/0001-3.14.0-rescan-library-files-whose-metadata-changes-in-place.patch
+                else
+                  ./patches/0001-rescan-library-files-whose-metadata-changes-in-place.patch
+              )
               ./patches/0002-build-the-server-without-dev-time-type-checking.patch
             ];
             pname = "bookorbit";
