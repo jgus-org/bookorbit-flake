@@ -10,11 +10,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798648468,
-        "narHash": "sha256-eaoaU5eMaKnJwAM9bsHSXKRNKfMUqw4DTYJ284//Tt8=",
+        "lastModified": 1798874053,
+        "narHash": "sha256-hJphcS4EBRgxFzSaz55JBvAELEwqGBSQuutBDaDDj50=",
         "owner": "jgus-org",
         "repo": "cloudscraper-enhanced-flake",
-        "rev": "63792e77649ac99e71d0ada41b35db12aa733660",
+        "rev": "34f7804d4d1c3e9ca3f1f3feb7c01f34f0cdc555",
         "type": "github"
       },
       "original": {
